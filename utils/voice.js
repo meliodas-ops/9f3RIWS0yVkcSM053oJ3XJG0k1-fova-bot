@@ -1,25 +1,7 @@
 const db = require('./database');
 const { dayKey } = require('./time');
 
-// In-memory "last spoke" map, resets on restart (which is fine — restarting
-// just means members need to speak again).
-// key = `${guildId}:${userId}`, value = unix ms
-const lastSpokeAt = new Map();
-
-const SPEAKING_GRACE_TICKS = 3;
 const TICK_MS = 60_000;
-
-/** Called by the `speaking` event when a user starts talking. */
-function markSpeaking(guildId, userId) {
-    lastSpokeAt.set(`${guildId}:${userId}`, Date.now());
-}
-
-/** True if the user spoke within the grace window. */
-function spokeRecently(guildId, userId) {
-    const t = lastSpokeAt.get(`${guildId}:${userId}`);
-    if (!t) return false;
-    return Date.now() - t < SPEAKING_GRACE_TICKS * TICK_MS + 5_000;
-}
 
 /**
  * Decide if a member earns voice XP this tick.
@@ -41,13 +23,6 @@ function isEligibleVoice(member, guild, voiceState) {
     // Not alone: at least one other non-bot member in the channel
     const others = channel.members.filter(m => !m.user.bot && m.id !== member.id);
     if (others.size === 0) return { eligible: false, reason: 'alone' };
-
-    // Activity: currently speaking, or spoke in the last few ticks
-    const speakingNow = voiceState.speaking === true;
-    const spokeRecentlyFlag = spokeRecently(guild.id, member.id);
-    if (!speakingNow && !spokeRecentlyFlag) {
-        return { eligible: false, reason: 'silent' };
-    }
 
     return { eligible: true };
 }
@@ -97,8 +72,6 @@ function addVoiceSeconds(guildId, userId, seconds, fromMs, toMs) {
 }
 
 module.exports = {
-    markSpeaking,
-    spokeRecently,
     isEligibleVoice,
     addVoiceSeconds,
     nextWarsawMidnight,

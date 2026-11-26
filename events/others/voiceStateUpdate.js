@@ -8,21 +8,10 @@ module.exports = {
         const userId = newState.id ?? oldState.id;
         if (!guildId || !userId) return;
 
-        const wasIn = !!oldState.channelId;
-        const isIn = !!newState.channelId;
+        if (!oldState.channelId || oldState.channelId === newState.channelId) return;
 
-        // Left voice entirely → drop session
-        if (wasIn && !isIn) {
-            db.prepare(
-                'DELETE FROM voice_sessions WHERE guild_id = ? AND user_id = ?'
-            ).run(guildId, userId);
-        }
-
-        // Switched channels → reset started_at (a new session)
-        if (wasIn && isIn && oldState.channelId !== newState.channelId) {
-            db.prepare(
-                'DELETE FROM voice_sessions WHERE guild_id = ? AND user_id = ?'
-            ).run(guildId, userId);
-        }
+        db.prepare(
+            'DELETE FROM voice_sessions WHERE guild_id = ? AND user_id = ?'
+        ).run(guildId, userId);
     },
 };

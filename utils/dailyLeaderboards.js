@@ -1,11 +1,12 @@
 const { EmbedBuilder } = require('discord.js');
 const db = require('./database');
 
-const MAIN_CHANNEL_ID = '1570493426041098363';
-
 const MSG_CHANNEL_ID = process.env.LEADERBOARD_MESSAGES_CHANNEL_ID;
-const VOICE_CHANNEL_ID = process.env.LEADERBOARD_VOICE_CHANNEL_ID;
 const PLACEHOLDER = 'REPLACE_ME';
+const configuredVoiceChannel = process.env.LEADERBOARD_VOICE_CHANNEL_ID;
+const VOICE_CHANNEL_ID = configuredVoiceChannel && configuredVoiceChannel !== PLACEHOLDER
+    ? configuredVoiceChannel
+    : MSG_CHANNEL_ID;
 
 // ─── Formatting helpers ──────────────────────────────────────
 function formatDate(dayStr) {
@@ -76,7 +77,7 @@ function buildVoiceEmbed(day, rows) {
         .setTitle(title)
         .setColor(0x57F287)
         .setDescription(lines)
-        .setFooter({ text: 'Unmuted, not alone, not in AFK' });
+        .setFooter({ text: 'Unmuted and undeafened, with another member, outside AFK' });
 }
 
 // ─── Posting ─────────────────────────────────────────────────

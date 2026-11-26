@@ -55,7 +55,7 @@ process.on('uncaughtException', err => console.error('[uncaughtException]', err)
 
 // ─── Startup jobs ─────────────────────────────────────────
 client.once(Events.ClientReady, () => {
-    // Voice XP: every 60s
+    // Record voice before posting the previous Warsaw day's totals.
     setInterval(async () => {
         for (const [, guild] of client.guilds.cache) {
             try {
@@ -64,15 +64,13 @@ client.once(Events.ClientReady, () => {
                 console.error(`[voiceTick] ${guild.id}:`, err);
             }
         }
+        await runDailyTick(client);
     }, TICK_MS);
 
     // PNG hourly reminder: poll every 5 min, fires once per hour
     runHourlyTick(client);
     setInterval(() => runHourlyTick(client), 5 * 60 * 1000);
 
-    // Daily leaderboards: poll every 60s, fires once per Warsaw day
-    runDailyTick(client);
-    setInterval(() => runDailyTick(client), 60 * 1000);
 });
 
 client.login(process.env.DISCORD_TOKEN);
