@@ -1,28 +1,17 @@
 const db = require('./database');
+const { totalXpForLevel, levelFromXp, xpForNextLevel } = require('./levelCurve');
 
 // ─── Tunables ──────────────────────────────────────────────
-const BASE_XP_MIN = 5;   // per qualifying message, random
-const BASE_XP_MAX = 10;
-const BASE_XP_PER_VOICE_MINUTE = 5;   // unchanged: 1 min voice = base 5 messages
-const MESSAGE_XP_COOLDOWN_MS = 60_000;
+const BASE_XP_MIN = 50;   // per qualifying message, random
+const BASE_XP_MAX = 80;
+const VOICE_XP_MIN = 5;
+const VOICE_XP_MAX = 10;
+const MESSAGE_XP_COOLDOWN_MS = 30_000;
 
 const BOOSTER_ROLE_ID = '1570531092702957721';
 const BOOSTER_MULTIPLIER = 1.5;
 const VANITY_ROLE_ID = '1570812942323032134';
 const VANITY_MULTIPLIER = 1.2;
-
-// ─── Level curve: Atom Original → floor(0.1 * sqrt(XP)) ──
-function totalXpForLevel(level) {
-    return Math.pow(level * 10, 2);
-}
-
-function levelFromXp(totalXp) {
-    return Math.floor(0.1 * Math.sqrt(Math.max(0, totalXp)));
-}
-
-function xpForNextLevel(level) {
-    return totalXpForLevel(level + 1) - totalXpForLevel(level);
-}
 
 function progressFromXp(totalXp) {
     const level = levelFromXp(totalXp);
@@ -65,7 +54,15 @@ function markMessageXpAward(guildId, userId, nowMs = Date.now()) {
 
 /** Returns a random integer in [min, max] inclusive. */
 function randomBaseXp() {
-    return Math.floor(Math.random() * (BASE_XP_MAX - BASE_XP_MIN + 1)) + BASE_XP_MIN;
+    return randomInt(BASE_XP_MIN, BASE_XP_MAX);
+}
+
+function randomVoiceXp() {
+    return randomInt(VOICE_XP_MIN, VOICE_XP_MAX);
+}
+
+function randomInt(min, max) {
+    return min + Math.floor(Math.random() * (max - min + 1));
 }
 
 // ─── XP granting ──────────────────────────────────────────
@@ -78,6 +75,10 @@ function grantXp(guildId, userId, baseXp, { isBooster, hasVanity, streak }) {
     const gained = applyMultipliers(baseXp, { isBooster, hasVanity, streak });
     if (gained <= 0) return { xpGained: 0 };
 
+    return adjustXp(guildId, userId, 'grant', gained);
+}
+
+const writeXp = db.transaction((guildId, userId, operation, amount) => {
     db.prepare(`
       INSERT INTO users (user_id, guild_id) VALUES (?, ?)
       ON CONFLICT(user_id, guild_id) DO NOTHING
@@ -87,7 +88,15 @@ function grantXp(guildId, userId, baseXp, { isBooster, hasVanity, streak }) {
         'SELECT xp, level FROM users WHERE user_id = ? AND guild_id = ?'
     ).get(userId, guildId);
 
-    const newTotal = before.xp + gained;
+    let newTotal;
+    switch (operation) {
+        case 'grant': newTotal = before.xp + amount; break;
+        case 'remove': newTotal = Math.max(0, before.xp - amount); break;
+        case 'set': newTotal = amount; break;
+        case 'reset': newTotal = 0; break;
+        default: throw new RangeError('Unknown XP operation');
+    }
+    if (!Number.isSafeInteger(newTotal)) throw new RangeError('XP total exceeds the supported range');
     const newLevel = levelFromXp(newTotal);
 
     db.prepare(`
@@ -95,19 +104,26 @@ function grantXp(guildId, userId, baseXp, { isBooster, hasVanity, streak }) {
     `).run(newTotal, newLevel, userId, guildId);
 
     return {
-        xpGained: gained,
+        xpGained: newTotal - before.xp,
         oldLevel: before.level,
         newLevel,
         leveledUp: newLevel > before.level,
         totalXp: newTotal,
         level: newLevel,
     };
+});
+
+function adjustXp(guildId, userId, operation, amount = 0) {
+    if (!Number.isSafeInteger(amount) || amount < 0) throw new RangeError('Invalid XP amount');
+    return writeXp.immediate(guildId, userId, operation, amount);
 }
 
 module.exports = {
     BASE_XP_MIN,
     BASE_XP_MAX,
-    BASE_XP_PER_VOICE_MINUTE,
+    VOICE_XP_MIN,
+    VOICE_XP_MAX,
+    randomVoiceXp,
     MESSAGE_XP_COOLDOWN_MS,
     BOOSTER_ROLE_ID,
     BOOSTER_MULTIPLIER,
@@ -124,4 +140,5 @@ module.exports = {
     markMessageXpAward,
     randomBaseXp,
     grantXp,
+    adjustXp,
 };

@@ -1,13 +1,15 @@
 const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
 const { LEVEL_ROLES } = require('../../utils/roles');
 
+const { totalXpForLevel } = require('../../utils/levelCurve');
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('level-roles')
         .setDescription('Show which roles unlock at which levels'),
     async execute(interaction) {
         const lines = LEVEL_ROLES
-            .map(r => `**Lvl ${r.level}${r.level === 100 ? '+' : ''}** → <@&${r.roleId}>`)
+            .map(r => `**Lvl ${r.level}${r.level === 100 ? '+' : ''}** → <@&${r.roleId}> · ${totalXpForLevel(r.level).toLocaleString('en-US')} total XP`)
             .join('\n');
 
         const embed = new EmbedBuilder()

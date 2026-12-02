@@ -9,13 +9,6 @@ function getLastPostDay() {
     return row ? row.value : null;
 }
 
-function setLastPostDay(day) {
-    db.prepare(`
-      INSERT INTO kv (key, value) VALUES (?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `).run(KV_KEY, day);
-}
-
 /** Previous calendar day (Warsaw) for a given Date. */
 function yesterdayKey(now = new Date()) {
     const today = dayKey(now);
@@ -28,24 +21,24 @@ function yesterdayKey(now = new Date()) {
  * Called every 60s. If a new Warsaw day has begun and we haven't posted the
  * previous day's leaderboards yet, do it for every guild.
  */
+let running = false;
 async function runDailyTick(client) {
-    const today = dayKey();
-    const last = getLastPostDay();
-    if (last === today) return;   // already posted today
-
-    const target = yesterdayKey();
-    let anyPosted = false;
-
-    for (const [, guild] of client.guilds.cache) {
-        try {
-            await postDailyLeaderboards(guild, target);
-            anyPosted = true;
-        } catch (err) {
-            console.error(`[dailyTick] ${guild.id}:`, err);
+    const now = new Date();
+    // Honor the previous scheduler's marker on the day of the upgrade.
+    if (running || getLastPostDay() === dayKey(now)) return;
+    running = true;
+    try {
+        const target = yesterdayKey(now);
+        for (const guild of client.guilds.cache.values()) {
+            try {
+                await postDailyLeaderboards(guild, target);
+            } catch (err) {
+                console.error(`[dailyTick] ${guild.id}:`, err);
+            }
         }
+    } finally {
+        running = false;
     }
-
-    if (anyPosted) setLastPostDay(today);
 }
 
-module.exports = { runDailyTick, getLastPostDay, setLastPostDay, yesterdayKey };
+module.exports = { runDailyTick, getLastPostDay, yesterdayKey };

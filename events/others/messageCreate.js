@@ -1,17 +1,29 @@
-const { Events, MessageFlags } = require('discord.js');
+const {
+    Events,
+    MessageFlags,
+    ContainerBuilder,
+    TextDisplayBuilder,
+    SeparatorBuilder,
+    SeparatorSpacingSize,
+} = require('discord.js');
 const { recordMessage } = require('../../utils/streak');
 const {
     grantXp,
+    totalXpForLevel,
     BOOSTER_ROLE_ID,
     VANITY_ROLE_ID,
     isOnMessageCooldown,
     markMessageXpAward,
     randomBaseXp,
 } = require('../../utils/xp');
-const { grantRolesForLevel } = require('../../utils/roles');
-const { buildPngEmbed } = require('../../utils/pngEmbed');
+const { levelUpRoleLines } = require('../../utils/roles');
+const { buildPngContainer } = require('../../utils/pngEmbed');
 
-const MAIN_CHANNEL_ID = '1570565930377805954';
+const PNG_CHANNEL_ID = '1570565930377805954';
+const XP_CHANNEL_IDS = [
+    '1570565930377805954',
+    '1570824107904204841',
+];
 const PNG_REGEX = /\bPNG\b/i;
 
 module.exports = {
@@ -19,27 +31,38 @@ module.exports = {
     async execute(message) {
         if (message.author.bot) return;
         if (!message.guild) return;
-        if (message.channel.id !== MAIN_CHANNEL_ID) return;
 
         // ── PNG trigger (always, regardless of cooldown) ────────
-        if (PNG_REGEX.test(message.content)) {
+        if (message.channel.id === PNG_CHANNEL_ID && PNG_REGEX.test(message.content)) {
             try {
                 await message.reply({
-                    embeds: [buildPngEmbed()],
-                    flags: MessageFlags.Ephemeral,
-                    allowedMentions: { parse: [] },
+                    components: [buildPngContainer()],
+                    flags: MessageFlags.IsComponentsV2,
+                    allowedMentions: { parse: [], repliedUser: false },
                 });
             } catch (err) {
                 console.error('[png trigger]', err);
             }
         }
 
+        if (!XP_CHANNEL_IDS.includes(message.channel.id)) return;
+
         // ── Streak + daily count (always) ───────────────────────
         const { streak, reset } = recordMessage(message.guild.id, message.author.id);
         if (reset) {
+            const container = new ContainerBuilder()
+                .setAccentColor(0xED4245)
+                .addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent(
+                        `🔁 <@${message.author.id}> your streak reset, but a new one just started: **1 day**.`,
+                    ),
+                );
+
             message.channel.send({
-                content: `🔁 <@${message.author.id}> your streak reset, but a new one just started: **1 day**.`,
-            }).catch(() => { });
+                components: [container],
+                flags: MessageFlags.IsComponentsV2,
+                allowedMentions: { users: [message.author.id] },
+            }).catch(err => console.error('[messageCreate: streak reset]', err));
         }
 
         // ── XP (cooldown-gated) ─────────────────────────────────
@@ -62,14 +85,39 @@ module.exports = {
             markMessageXpAward(message.guild.id, message.author.id);
         }
 
-        if (result.leveledUp && member) {
-            const added = await grantRolesForLevel(member, result.newLevel);
-            const roleLine = added.length
-                ? `\nRoles granted: ${added.map(id => `<@&${id}>`).join(' ')}`
-                : '';
-            message.channel.send({
-                content: `🎉 <@${message.author.id}> reached **level ${result.newLevel}**!${roleLine}`,
-            }).catch(() => { });
+        if (result.leveledUp) {
+            const rewardMember = member ?? await message.guild.members.fetch(message.author.id).catch(() => null);
+            const roleLines = await levelUpRoleLines(rewardMember, result.oldLevel, result.newLevel);
+            const remaining = totalXpForLevel(result.newLevel + 1) - result.totalXp;
+
+            const container = new ContainerBuilder()
+                .setAccentColor(0x57F287)
+                .addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent(
+                        `## 🎉 Level up!\n<@${message.author.id}> reached **level ${result.newLevel}** (+${result.xpGained} XP)`,
+                    ),
+                )
+                .addSeparatorComponents(
+                    new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small),
+                )
+                .addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent(
+                        `**${remaining.toLocaleString()} XP** to level ${result.newLevel + 1}`,
+                    ),
+                );
+
+            if (roleLines) {
+                container.addTextDisplayComponents(
+                    new TextDisplayBuilder().setContent(roleLines),
+                );
+            }
+
+            await message.channel.send({
+                components: [container],
+                flags: MessageFlags.IsComponentsV2,
+                // only the member who leveled up gets pinged
+                allowedMentions: { parse: [], users: [message.author.id] },
+            }).catch(err => console.error('[messageCreate: level up]', err));
         }
     },
 };

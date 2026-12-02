@@ -1,8 +1,16 @@
-const { Events } = require('discord.js');
+const { Events, MessageFlags } = require('discord.js');
+
+const { showDailyBoard } = require('../../utils/dailyLeaderboards');
 
 module.exports = {
     name: Events.InteractionCreate,
     async execute(interaction) {
+        if (interaction.isButton() && interaction.customId.startsWith('daily-board:')) {
+            return showDailyBoard(interaction);
+        }
+        if (interaction.isButton() && interaction.customId.startsWith('rank:')) {
+            return interaction.reply({ content: 'Use /rank to see the current card.', flags: MessageFlags.Ephemeral });
+        }
         if (!interaction.isChatInputCommand()) return;
 
         const command = interaction.client.commands.get(interaction.commandName);

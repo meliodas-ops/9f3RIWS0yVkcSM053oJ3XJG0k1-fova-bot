@@ -4,3 +4,5 @@ bot.db
 deploy-cmds.js
 bot.db-shm
 bot.db-wal
+bot copy.db
+migrate-levels.js

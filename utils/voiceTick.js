@@ -2,13 +2,14 @@ const db = require('./database');
 const { isEligibleVoice, addVoiceSeconds } = require('./voice');
 const {
     grantXp,
-    BASE_XP_PER_VOICE_MINUTE,
+    totalXpForLevel,
+    randomVoiceXp,
     BOOSTER_ROLE_ID,
     VANITY_ROLE_ID,
 } = require('./xp');
-const { grantRolesForLevel } = require('./roles');
+const { levelUpRoleLines } = require('./roles');
 
-const MAIN_CHANNEL_ID = '1570493426041098363';
+const MAIN_CHANNEL_ID = '1570565930377805954';
 
 async function runVoiceTick(guild, client, nowMs = Date.now()) {
     const tickStart = nowMs - 60_000;
@@ -56,24 +57,33 @@ async function runVoiceTick(guild, client, nowMs = Date.now()) {
     const getStreak = db.prepare(
         'SELECT streak FROM users WHERE user_id = ? AND guild_id = ?'
     );
-    const main = guild.channels.cache.get(MAIN_CHANNEL_ID);
+
 
     for (const { member } of eligible) {
         const streak = getStreak.get(member.id, guild.id)?.streak ?? 0;
         const isBooster = member.roles.cache.has(BOOSTER_ROLE_ID);
         const hasVanity = member.roles.cache.has(VANITY_ROLE_ID);
 
-        const r = grantXp(guild.id, member.id, BASE_XP_PER_VOICE_MINUTE, {
+        const r = grantXp(guild.id, member.id, randomVoiceXp(), {
             isBooster,
             hasVanity,
             streak,
         });
 
         if (r.leveledUp) {
-            await grantRolesForLevel(member, r.newLevel);
-            main?.send({
-                content: `🎙️ <@${member.id}> reached **level ${r.newLevel}** via voice activity!`,
-            }).catch(() => { });
+            const roleLines = await levelUpRoleLines(member, r.oldLevel, r.newLevel);
+            const remaining = totalXpForLevel(r.newLevel + 1) - r.totalXp;
+            try {
+                const main = await guild.channels.fetch(MAIN_CHANNEL_ID);
+                if (!main?.isSendable()) throw new Error('Announcement channel is unavailable');
+                await main.send({
+                    content: `🎙️ <@${member.id}> reached **level ${r.newLevel}** via voice activity! (+${r.xpGained} XP)\n${remaining} XP to level ${r.newLevel + 1}.` +
+                        (roleLines ? `\n${roleLines}` : ''),
+                    allowedMentions: { parse: [], users: [member.id] },
+                });
+            } catch (err) {
+                console.error(`[voice level up] guild ${guild.id}, channel ${MAIN_CHANNEL_ID}, member ${member.id}`, err);
+            }
         }
     }
 

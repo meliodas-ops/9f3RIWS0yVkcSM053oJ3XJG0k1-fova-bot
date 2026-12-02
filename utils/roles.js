@@ -54,4 +54,22 @@ function milestones() {
     return LEVEL_ROLES.slice();
 }
 
-module.exports = { LEVEL_ROLES, grantRolesForLevel, milestones };
+async function levelUpRoleLines(member, previousLevel, level) {
+    const crossed = LEVEL_ROLES.filter(role => previousLevel < role.level && role.level <= level);
+    let added = [];
+    try {
+        if (member) added = await grantRolesForLevel(member, level);
+    } catch (err) {
+        console.error('[level-up roles]', err);
+    }
+
+    const lines = added.map(id => `-# role granted: <@&${id}>`);
+    for (const { roleId } of crossed) {
+        if (added.includes(roleId)) continue;
+        const status = member?.roles?.cache?.has(roleId) ? 'role granted' : 'role unlocked';
+        lines.push(`-# ${status}: <@&${roleId}>`);
+    }
+    return lines.join('\n');
+}
+
+module.exports = { LEVEL_ROLES, grantRolesForLevel, levelUpRoleLines, milestones };

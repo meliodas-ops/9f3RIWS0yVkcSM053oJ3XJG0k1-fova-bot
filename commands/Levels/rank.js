@@ -1,6 +1,9 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const renderCard = require('../../utils/rankCard');
 const db = require('../../utils/database');
-const { progressFromXp, BOOSTER_ROLE_ID, VANITY_ROLE_ID } = require('../../utils/xp');
+const {
+    progressFromXp, streakMultiplier, BOOSTER_MULTIPLIER, VANITY_MULTIPLIER, BOOSTER_ROLE_ID, VANITY_ROLE_ID,
+} = require('../../utils/xp');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -9,8 +12,10 @@ module.exports = {
         .addUserOption(o => o.setName('target').setDescription('Whose rank to show')),
     async execute(interaction) {
         const target = interaction.options.getUser('target') ?? interaction.user;
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
         const row = db.prepare(
-            'SELECT xp, level, streak FROM users WHERE user_id = ? AND guild_id = ?'
+            'SELECT xp, streak FROM users WHERE user_id = ? AND guild_id = ?'
         ).get(target.id, interaction.guildId);
 
         const xp = row?.xp ?? 0;
@@ -21,18 +26,21 @@ module.exports = {
         const isBooster = roles?.has(BOOSTER_ROLE_ID) ?? false;
         const hasVanity = roles?.has(VANITY_ROLE_ID) ?? false;
 
-        const embed = new EmbedBuilder()
-            .setTitle(`${target.username}'s rank`)
-            .setColor(0x5865F2)
-            .setThumbnail(target.displayAvatarURL({ size: 256 }))
-            .addFields(
-                { name: 'Level', value: `${p.level}`, inline: true },
-                { name: 'Streak', value: `${streak} day(s)`, inline: true },
-                { name: 'Booster', value: isBooster ? '✅ ×1.5' : '❌', inline: true },
-                { name: 'Vanity', value: hasVanity ? '✅ ×1.2' : '❌', inline: true },
-                { name: 'Progress', value: `${p.current} / ${p.needed} XP`, inline: false },
-                { name: 'Total XP', value: `${p.totalXp}`, inline: false },
-            );
-        await interaction.reply({ embeds: [embed] });
+        const rank = xp > 0 ? db.prepare(
+            'SELECT COUNT(*) + 1 AS position FROM users WHERE guild_id = ? AND xp > ?'
+        ).get(interaction.guildId, xp).position : null;
+        try {
+            const boosts = [];
+            if (isBooster) boosts.push(`Booster ×${BOOSTER_MULTIPLIER}`);
+            if (hasVanity) boosts.push(`Vanity ×${VANITY_MULTIPLIER}`);
+            if (streak > 0) boosts.push(`Streak ×${streakMultiplier(streak).toFixed(2)}`);
+            const card = await renderCard(member, target, p, rank, boosts);
+            return interaction.editReply({
+                files: [{ attachment: card, name: 'rank.png', description: `${target.username}, level ${p.level}, ${xp} XP` }],
+            });
+        } catch (error) {
+            console.error('Rank card rendering failed:', error.message);
+            return interaction.editReply('The rank card could not load. Please try /rank again.');
+        }
     },
 };
